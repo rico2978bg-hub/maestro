@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maestro · simulador de orquestração de pagamentos</title>
+<meta name="description" content="Comande o tráfego de pagamentos: roteie entre adquirentes, retente no momento certo e barre fraude, em tempo real.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Big+Shoulders+Display:wght@700;800&display=swap">
+<link rel="stylesheet" href="kit/interaction-kit.css">
+<style>
+/* Tokens: ver DESIGN.md. Cabine de sinalização: concreto, tinta preta, laranja de segurança. */
+:root {
+  color-scheme: light;
+  --concreto: #c8c5be; --placa: #e8e5df; --placa-2: #dbd8d1; --tinta: #151515; --tinta-2: #3b3a37;
+  --borda: #6f6c66; --divisa: #a9a59d; --sinal: #ff5b1a; --ok: #1b6a37; --ruim: #a3241b;
+  --zebra: repeating-linear-gradient(-45deg, var(--sinal) 0 9px, var(--tinta) 9px 18px);
+  --display: "Big Shoulders Display", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --texto: "Archivo", system-ui, "Segoe UI", Roboto, sans-serif;
+  --e1: 4px; --e2: 8px; --e3: 12px; --e4: 16px; --e5: 24px; --e6: 32px;
+  --raio: 2px; --controle: 40px;
+  --ui-focus-ring: #151515; --ui-highlight-on-light: rgb(0 0 0 / .12); --ui-seg-track: var(--placa-2); --ui-seg-indicator: var(--tinta);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--concreto); color: var(--tinta); font: 400 15px/1.45 var(--texto); -webkit-font-smoothing: antialiased; }
+.casca { max-width: 1280px; margin: 0 auto; padding-inline: max(var(--e4), env(safe-area-inset-left)); padding-block: 0 var(--e6); display: grid; gap: var(--e4); }
+button, select { font: inherit; color: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Barra do topo */
+.topo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3) var(--e4); padding-block: var(--e4) 0; }
+.marca { display: flex; align-items: baseline; gap: var(--e2); margin-right: auto; }
+.marca h1 { font: 800 34px/1 var(--display); margin: 0; letter-spacing: .01em; }
+.marca span { color: var(--tinta-2); font-size: 13px; }
+.controles { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e2); }
+.relogio { font: 700 22px/1 var(--display); min-width: 9ch; text-align: right; }
+.campo { display: flex; align-items: center; gap: var(--e2); font-size: 13px; color: var(--tinta-2); }
+select { height: var(--controle); border: 1px solid var(--borda); border-radius: var(--raio); background: var(--placa); padding: 0 var(--e3); color: var(--tinta); font-size: 14px; max-width: 64vw; cursor: pointer; transition: background-color var(--ui-hover) var(--ui-ease-color), border-color var(--ui-hover) var(--ui-ease-color); }
+select:hover { background: var(--placa-2); border-color: var(--tinta); }
+select:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
+.btn { height: var(--controle); min-width: var(--controle); display: inline-flex; align-items: center; justify-content: center; gap: var(--e2); padding: 0 var(--e3); border: 1px solid var(--borda); border-radius: var(--raio); background: var(--placa); cursor: pointer; font-weight: 600; font-size: 14px; }
+.btn--forte { background: var(--tinta); color: var(--placa); border-color: var(--tinta); }
+.btn--sinal { background: var(--sinal); color: var(--tinta); border-color: var(--tinta); }
+.btn svg { width: 18px; height: 18px; }
+.ui-segmented { border-radius: var(--raio); border: 1px solid var(--borda); }
+.ui-segmented > button { border-radius: var(--raio); padding: 0 var(--e3); height: calc(var(--controle) - 8px); font-size: 14px; font-weight: 600; opacity: 1; }
+.ui-segmented > button[aria-pressed="true"] { color: var(--placa); }
+.ui-segmented__indicator { border-radius: var(--raio); }
+
+/* Exceção: a decisão de agora */
+.excecao { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: var(--e4); background: var(--placa); border: 1px solid var(--tinta); border-radius: var(--raio); padding: var(--e3) var(--e4) var(--e3) 0; min-height: 64px; overflow: hidden; }
+.excecao::before { content: ""; align-self: stretch; margin-block: calc(-1 * var(--e3)); background: var(--ok); }
+.excecao[data-nivel="alerta"]::before { background: var(--zebra); }
+.excecao p { margin: 0; }
+.excecao strong { display: block; font: 800 24px/1.1 var(--display); }
+.excecao small { color: var(--tinta-2); font-size: 14px; }
+
+/* Pátio + alavancas */
+.palco { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--e4); align-items: start; }
+.placa { background: var(--placa); border: 1px solid var(--divisa); border-radius: var(--raio); }
+.esquerda { display: grid; gap: var(--e4); min-width: 0; }
+.patio { padding: var(--e2); }
+.patio canvas { display: block; width: 100%; height: auto; }
+.alavancas { padding: var(--e4); display: grid; gap: var(--e5); }
+.alavanca { display: grid; gap: var(--e2); }
+.alavanca__cab { display: flex; align-items: center; justify-content: space-between; gap: var(--e2); }
+.alavanca h2, .secao h2 { font: 800 20px/1 var(--display); margin: 0; }
+.alavanca .ui-segmented { display: flex; width: 100%; }
+.alavanca .ui-segmented > button { flex: 1; padding: 0 var(--e2); }
+.ajuda-btn { width: 32px; height: 32px; min-width: 32px; padding: 0; border-radius: 50%; font-weight: 600; }
+.incidente { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); min-height: var(--controle); }
+.incidente label { font-size: 14px; }
+.ui-switch { --ui-switch-on: var(--sinal); }
+.nota { font-size: 13px; color: var(--tinta-2); margin: 0; }
+
+/* Métricas */
+.metricas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--e2); }
+.metrica { padding: var(--e3) var(--e4); display: grid; gap: var(--e1); align-content: start; }
+.metrica span { font-size: 13px; color: var(--tinta-2); }
+.metrica output { font: 800 34px/1 var(--display); }
+.metrica small { font-size: 12px; color: var(--tinta-2); min-height: 1.4em; }
+.metrica[data-estado="ruim"] output { color: var(--ruim); }
+.metrica[data-estado="ruim"] { border-color: var(--ruim); box-shadow: inset 0 3px 0 var(--ruim); }
+
+/* Gráfico + registro */
+.baixo { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--e4); }
+.secao { padding: var(--e4); display: grid; gap: var(--e3); align-content: start; }
+.grafico svg { display: block; width: 100%; height: auto; }
+.registro ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.registro li { display: grid; grid-template-columns: 7.5ch 1fr; gap: var(--e2); padding: 6px var(--e2); font-size: 13px; border-left: 3px solid var(--divisa); background: var(--placa-2); }
+.registro li[data-tipo="incidente"], .registro li[data-tipo="multa"] { border-left-color: var(--sinal); }
+.registro li[data-tipo="rota"], .registro li[data-tipo="antifraude"] { border-left-color: var(--ok); }
+.registro li[data-tipo="chargeback"] { border-left-color: var(--ruim); }
+.registro time { color: var(--tinta-2); font-variant-numeric: tabular-nums; }
+.registro .vazio { background: none; border: 0; color: var(--tinta-2); }
+
+/* Janelas */
+dialog { border: 2px solid var(--tinta); border-radius: var(--raio); background: var(--placa); color: var(--tinta); padding: 0; width: min(560px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgb(21 21 21 / .55); }
+.janela { padding: var(--e5); display: grid; gap: var(--e4); }
+.janela h2 { font: 800 32px/1 var(--display); margin: 0; }
+.janela p { margin: 0; }
+.faixa { height: 10px; background: var(--zebra); }
+.meta { display: grid; gap: var(--e2); padding: var(--e3) var(--e4); background: var(--placa-2); border-radius: var(--raio); font-size: 14px; }
+.meta b { font-weight: 600; }
+.estrelas { display: flex; gap: var(--e2); }
+.estrelas svg { width: 44px; height: 44px; }
+.licao { border-left: 3px solid var(--tinta); padding-left: var(--e3); }
+.pitch { font-style: italic; }
+.acoes { display: flex; flex-wrap: wrap; gap: var(--e2); justify-content: flex-end; }
+[popover].ajuda { border: 2px solid var(--tinta); border-radius: var(--raio); background: var(--placa); color: var(--tinta); padding: var(--e5); width: min(440px, calc(100vw - 32px)); }
+.ajuda h3 { font: 800 24px/1 var(--display); margin: 0 0 var(--e3); }
+.ajuda p { margin: 0 0 var(--e3); }
+.ajuda dl { margin: 0; display: grid; gap: var(--e2); }
+.ajuda dt { font-weight: 600; }
+.ajuda dd { margin: 0; color: var(--tinta-2); }
+.rodape { font-size: 13px; color: var(--tinta-2); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--e2); }
+.rodape a { color: var(--tinta); }
+
+@media (max-width: 900px) { .palco, .baixo { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .metricas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrica output { font-size: 28px; }
+  .excecao { grid-template-columns: 10px 1fr; }
+  .excecao .btn { grid-column: 2; justify-self: start; }
+  .excecao strong { font-size: 21px; }
+  .marca span { display: none; }
+  .controles { width: 100%; }
+  .relogio { margin-left: auto; }
+}
+</style>
+</head>
+<body>
+<div class="casca">
+  <header class="topo">
+    <div class="marca"><h1>Maestro</h1><span>simulador de orquestração de pagamentos</span></div>
+    <div class="controles">
+      <label class="campo" for="missao">Missão
+        <select id="missao"></select>
+      </label>
+      <button class="btn ajuda-btn ui-press ui-focus" type="button" popovertarget="ajuda-fluxo" aria-label="Como funciona">?</button>
+    </div>
+    <div class="controles">
+      <output class="relogio num" id="relogio" aria-live="off">Dia 1 · 00:00</output>
+      <button class="btn btn--forte ui-press ui-press--on-dark ui-focus" id="tocar" type="button" aria-label="Pausar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="tocar-icone" fill="currentColor" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+      </button>
+      <div id="velocidade" role="group" aria-label="Velocidade">
+        <button type="button" class="ui-focus" aria-pressed="false" data-v="2">1×</button>
+        <button type="button" class="ui-focus" aria-pressed="true" data-v="8">4×</button>
+        <button type="button" class="ui-focus" aria-pressed="false" data-v="32">16×</button>
+      </div>
+      <button class="btn ui-press ui-focus" id="reiniciar" type="button" aria-label="Recomeçar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4h4"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="excecao" id="excecao" data-nivel="ok" aria-live="polite">
+    <p><strong id="exc-titulo">Pista livre</strong><small id="exc-detalhe">Carregando…</small></p>
+    <button class="btn btn--sinal ui-press ui-focus" id="exc-acao" type="button" hidden></button>
+  </section>
+
+  <main class="palco">
+    <div class="esquerda">
+      <div class="placa patio">
+        <canvas id="patio" role="img" aria-label="Pátio de pagamentos"></canvas>
+      </div>
+    <section class="metricas" aria-label="Resultados">
+      <div class="placa metrica" id="m-aprovacao"><span>Aprovação de clientes reais</span><output class="num">—</output><small></small></div>
+      <div class="placa metrica" id="m-liquida"><span>Receita líquida</span><output class="num">—</output><small></small></div>
+      <div class="placa metrica" id="m-taxas"><span>Taxas das adquirentes</span><output class="num">—</output><small></small></div>
+      <div class="placa metrica" id="m-cb"><span>Chargeback</span><output class="num">—</output><small></small></div>
+      <div class="placa metrica" id="m-recuperado"><span>Recuperado na retentativa</span><output class="num">—</output><small></small></div>
+      <div class="placa metrica" id="m-bloqueados"><span>Clientes bons bloqueados</span><output class="num">—</output><small></small></div>
+    </section>
+    </div>
+    <aside class="placa alavancas" aria-label="Alavancas">
+      <div class="alavanca">
+        <div class="alavanca__cab"><h2>Roteamento</h2><button class="btn ajuda-btn ui-press ui-focus" type="button" popovertarget="ajuda-roteamento" aria-label="O que é roteamento">?</button></div>
+        <div class="seg" data-alavanca="roteamento" role="group" aria-label="Roteamento">
+          <button type="button" class="ui-focus" aria-pressed="true" data-valor="barata">Mais barata</button>
+          <button type="button" class="ui-focus" aria-pressed="false" data-valor="inteligente">Inteligente</button>
+        </div>
+      </div>
+      <div class="alavanca">
+        <div class="alavanca__cab"><h2>Retentativa</h2><button class="btn ajuda-btn ui-press ui-focus" type="button" popovertarget="ajuda-retentativa" aria-label="O que é retentativa">?</button></div>
+        <div class="seg" data-alavanca="retentativa" role="group" aria-label="Retentativa">
+          <button type="button" class="ui-focus" aria-pressed="true" data-valor="nenhuma">Nenhuma</button>
+          <button type="button" class="ui-focus" aria-pressed="false" data-valor="na-hora">Na hora</button>
+          <button type="button" class="ui-focus" aria-pressed="false" data-valor="inteligente">Inteligente</button>
+        </div>
+      </div>
+      <div class="alavanca">
+        <div class="alavanca__cab"><h2>Antifraude</h2><button class="btn ajuda-btn ui-press ui-focus" type="button" popovertarget="ajuda-antifraude" aria-label="O que é antifraude">?</button></div>
+        <div class="seg" data-alavanca="antifraude" role="group" aria-label="Antifraude">
+          <button type="button" class="ui-focus" aria-pressed="true" data-valor="desligado">Desligado</button>
+          <button type="button" class="ui-focus" aria-pressed="false" data-valor="rigido">Rígido</button>
+          <button type="button" class="ui-focus" aria-pressed="false" data-valor="velocity">Velocity</button>
+        </div>
+      </div>
+      <div class="alavanca" id="incidentes">
+        <div class="alavanca__cab"><h2>Incidentes</h2></div>
+        <div class="incidente"><label for="inc-queda">Adq-B recusa Mastercard</label><button class="ui-switch ui-focus" id="inc-queda" data-inc="queda" type="button" role="switch" aria-checked="false"></button></div>
+        <div class="incidente"><label for="inc-ataque">Ataque de teste de cartão</label><button class="ui-switch ui-focus" id="inc-ataque" data-inc="ataque" type="button" role="switch" aria-checked="false"></button></div>
+        <div class="incidente"><label for="inc-fimDeMes">Fim do mês</label><button class="ui-switch ui-focus" id="inc-fimDeMes" data-inc="fimDeMes" type="button" role="switch" aria-checked="false"></button></div>
+        <p class="nota" id="nota-incidentes" hidden>Na missão, os incidentes têm hora marcada.</p>
+      </div>
+    </aside>
+  </main>
+
+
+  <div class="baixo">
+    <section class="placa secao grafico" aria-labelledby="g-titulo">
+      <h2 id="g-titulo">Aprovação hora a hora</h2>
+      <svg id="grafico" viewBox="0 0 640 220" role="img" aria-label="Aprovação de clientes reais por hora"></svg>
+    </section>
+    <section class="placa secao registro" aria-labelledby="r-titulo">
+      <h2 id="r-titulo">Registro da cabine</h2>
+      <ol id="registro"><li class="vazio">Nada fora do normal ainda.</li></ol>
+    </section>
+  </div>
+
+  <footer class="rodape">
+    <span>Dados 100% simulados no seu navegador. Um dia passa em ~36 s na velocidade 4×.</span>
+    <span>Feito por Ricardo Barnet Ghisio · <a class="ui-link ui-focus" href="https://github.com/rico2978bg-hub/maestro">código no GitHub</a></span>
+  </footer>
+</div>
+
+<!-- Ajudas: o que cada conceito significa -->
+<div popover id="ajuda-fluxo" class="ajuda ui-pop-in">
+  <h3>O caminho de um pagamento</h3>
+  <p>Cada ponto no pátio é uma compra com cartão. Ela sai do <b>checkout</b>, passa pelo <b>antifraude</b> e chega ao <b>Maestro</b>, a orquestradora, que escolhe a <b>adquirente</b> (a empresa da "maquininha"). A adquirente leva o pedido ao <b>banco do cliente</b>, que aprova ou recusa.</p>
+  <dl>
+    <dt>Ponto preto / laranja</dt><dd>Cliente real / fraudador. No mundo real ninguém sabe a cor, mas aqui o simulador mostra.</dd>
+    <dt>Bola cheia verde / anel vermelho</dt><dd>Aprovada / recusada pelo banco.</dd>
+    <dt>Faixa zebrada</dt><dd>Incidente em andamento.</dd>
+  </dl>
+</div>
+<div popover id="ajuda-roteamento" class="ajuda ui-pop-in">
+  <h3>Roteamento</h3>
+  <p>Escolher por qual adquirente cada compra passa, como um GPS escolhendo a estrada.</p>
+  <dl>
+    <dt>Mais barata</dt><dd>Tudo vai para a Adq-B, que cobra a menor taxa (2,4%). Funciona até a Adq-B ter um problema.</dd>
+    <dt>Inteligente</dt><dd>O Maestro mede a aprovação de cada adquirente + bandeira e manda cada compra para onde ela tem mais chance de passar, descontada a taxa. Se uma estrada quebra, ele desvia sozinho.</dd>
+  </dl>
+</div>
+<div popover id="ajuda-retentativa" class="ajuda ui-pop-in">
+  <h3>Retentativa</h3>
+  <p>Tentar cobrar de novo quando o banco recusa. O segredo é o <b>código de recusa</b>.</p>
+  <dl>
+    <dt>51 · saldo insuficiente</dt><dd>Na hora quase nunca passa. Depois de 24h, quando o salário cai, 4 em cada 10 passam.</dd>
+    <dt>05 · não autorizada</dt><dd>Recusa genérica: costuma passar tentando por <b>outra</b> adquirente.</dd>
+    <dt>14, 57, 59 · cartão inválido, não permitida, suspeita de fraude</dt><dd>Não se retenta: não passa e a bandeira cobra por insistência.</dd>
+    <dt>Na hora / Inteligente</dt><dd>"Na hora" repete tudo na mesma adquirente. "Inteligente" decide por código: espera 24h no 51, troca de adquirente no 05 e desiste do resto.</dd>
+  </dl>
+</div>
+<div popover id="ajuda-antifraude" class="ajuda ui-pop-in">
+  <h3>Antifraude</h3>
+  <p>Barrar a compra antes de ela chegar ao banco. Errar para os dois lados custa caro.</p>
+  <dl>
+    <dt>Rígido</dt><dd>Bloqueia toda compra abaixo de R$ 20. Pega o teste de cartão, mas barra o cliente honesto que compra barato.</dd>
+    <dt>Velocity</dt><dd>Olha a velocidade: o mesmo aparelho com 5 compras ou mais em 1 hora é bloqueado. Pega o robô e deixa a pessoa passar.</dd>
+    <dt>Chargeback</dt><dd>Fraude aprovada vira contestação: o dinheiro volta, a loja paga R$ 25 de tarifa e, se passar de 1%, a bandeira multa em R$ 50 mil.</dd>
+  </dl>
+</div>
+
+<dialog id="briefing" class="ui-pop-in" aria-labelledby="b-titulo">
+  <div class="faixa"></div>
+  <form method="dialog" class="janela">
+    <h2 id="b-titulo"></h2>
+    <p id="b-resumo"></p>
+    <div class="meta" id="b-meta"></div>
+    <p class="nota">As alavancas começam no básico: mude-as durante a missão. Dá para pausar a qualquer momento.</p>
+    <div class="acoes">
+      <button class="btn ui-press ui-focus" value="cancelar" type="submit">Voltar</button>
+      <button class="btn btn--forte ui-press ui-press--on-dark ui-focus" value="comecar" type="submit" autofocus>Começar missão</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="resultado" class="ui-pop-in" aria-labelledby="res-titulo">
+  <div class="faixa"></div>
+  <form method="dialog" class="janela">
+    <h2 id="res-titulo"></h2>
+    <div class="estrelas" id="res-estrelas" role="img"></div>
+    <div class="meta" id="res-meta"></div>
+    <p class="licao" id="res-licao"></p>
+    <p class="pitch" id="res-pitch"></p>
+    <div class="acoes">
+      <button class="btn ui-press ui-focus" value="livre" type="submit">Modo livre</button>
+      <button class="btn ui-press ui-focus" value="repetir" type="submit">Tentar de novo</button>
+      <button class="btn btn--forte ui-press ui-press--on-dark ui-focus" value="proxima" type="submit" id="res-proxima">Próxima missão</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="kit/interaction-kit.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
